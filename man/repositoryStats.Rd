@@ -8,7 +8,7 @@
 repositoryStats(
   version = BiocManager::version(),
   binary_repository = BiocManager::containerRepository(version),
-  local = FALSE
+  local = .is_local_repository(binary_repository)
 )
 
 \method{print}{repositoryStats}(x, ...)
@@ -20,10 +20,13 @@ provided by \code{BiocManager::version()}. The keywords "release" and "devel"
 are also accepted.}
 
 \item{binary_repository}{\code{character(1)} location of binary repository as
-given by \code{BiocManager::containerRepository} (default)}
+given by \code{BiocManager::containerRepository} (default). This can also be a
+local repository, given either as a \verb{file://} URI or as a path to a
+directory, e.g., \code{"/path/to/repo"}, containing \code{src/contrib/PACKAGES}.}
 
-\item{local}{\code{logical(1)} whether to check the local file system for the
-\code{PACKAGES} file's last modified date (default: \code{FALSE}).}
+\item{local}{\code{logical(1)} whether \code{binary_repository} is on the local file
+system. By default, \code{TRUE} when \code{binary_repository} is a \verb{file://} URI or
+an existing directory and \code{FALSE} otherwise.}
 
 \item{x}{the object returned by \code{repositoryStats()}.}
 
@@ -66,11 +69,13 @@ Summarize binary packages compatible with the Bioconductor or
 Terra container in use.
 }
 \details{
-For local repositories, use the \code{local = TRUE} argument. Local
-repositories will typically start with the \verb{file://} URI. The function
-checks the \code{mtime} of the output of \code{file.info} on the \code{PACKAGES} file in
-the local repository. Otherwise, by default, it will check the
-\code{last-modified} header of the \code{PACKAGES} file via \code{httr2::resp_header()}.
+Local repositories, e.g., a directory of binaries on a build
+machine, are detected automatically; see the \code{local} argument. A
+directory path is converted to a \verb{file://} URI before it is passed to
+\code{\link[utils:available.packages]{utils::available.packages()}}. For local repositories, the \code{PACKAGES}
+timestamp is the \code{mtime} of the \code{PACKAGES} file from \code{\link[base:file.info]{base::file.info()}}.
+Otherwise, it is the \code{last-modified} header of the \code{PACKAGES} file via
+\code{\link[httr2:resp_header]{httr2::resp_header()}}.
 }
 \section{Methods (by generic)}{
 \itemize{
@@ -82,6 +87,11 @@ availability in binary repositories.
 stats <- repositoryStats() # obtain statistics
 stats                       # display a summary
 stats$container             # access an element for further computation
+
+\dontrun{
+## binary packages in a local directory
+repositoryStats(binary_repository = "/path/to/repo")
+}
 
 }
 \author{

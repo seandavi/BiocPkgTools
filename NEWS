@@ -12,6 +12,11 @@ SIGNIFICANT USER-VISIBLE CHANGES
 
 BUG FIXES AND MINOR IMPROVEMENTS
 
+    o `repositoryStats()` accepts a local directory of binary packages as
+      `binary_repository`, e.g., to check binary totals on a build machine.
+      Local repositories (`file://` URIs or existing directories) are now
+      detected automatically, and the `PACKAGES` timestamp for local
+      repositories is no longer `NA`.
     o Cached Bioconductor files (VIEWS, download stats, etc.) are no longer
       treated as stale immediately after download. Staleness is now judged
       from the remote size, ETag and Last-Modified instead of
