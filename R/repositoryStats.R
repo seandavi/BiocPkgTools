@@ -8,10 +8,13 @@
 #' @inheritParams biocBuildReport
 #'
 #' @param binary_repository `character(1)` location of binary repository as
-#'   given by `BiocManager::containerRepository` (default)
+#'   given by `BiocManager::containerRepository` (default). This can also be a
+#'   local repository, given either as a `file://` URI or as a path to a
+#'   directory, e.g., `"/path/to/repo"`, containing `src/contrib/PACKAGES`.
 #'
-#' @param local `logical(1)` whether to check the local file system for the
-#'   `PACKAGES` file's last modified date (default: `FALSE`).
+#' @param local `logical(1)` whether `binary_repository` is on the local file
+#'   system. By default, `TRUE` when `binary_repository` is a `file://` URI or
+#'   an existing directory and `FALSE` otherwise.
 #'
 #' @param ... further arguments passed to or from other methods (not used).
 #'
@@ -48,11 +51,13 @@
 #' @importFrom httr2 request req_method req_perform resp_header
 #' @importFrom BiocManager containerRepository
 #'
-#' @details For local repositories, use the `local = TRUE` argument. Local
-#'   repositories will typically start with the `file://` URI. The function
-#'   checks the `mtime` of the output of `file.info` on the `PACKAGES` file in
-#'   the local repository. Otherwise, by default, it will check the
-#'   `last-modified` header of the `PACKAGES` file via `httr2::resp_header()`.
+#' @details Local repositories, e.g., a directory of binaries on a build
+#'   machine, are detected automatically; see the `local` argument. A
+#'   directory path is converted to a `file://` URI before it is passed to
+#'   [utils::available.packages()]. For local repositories, the `PACKAGES`
+#'   timestamp is the `mtime` of the `PACKAGES` file from [base::file.info()].
+#'   Otherwise, it is the `last-modified` header of the `PACKAGES` file via
+#'   [httr2::resp_header()].
 #'
 #' @author M. Morgan
 #'
@@ -61,11 +66,19 @@
 #' stats                       # display a summary
 #' stats$container             # access an element for further computation
 #'
+#' ## binary packages in a local directory containing src/contrib/PACKAGES
+#' repo <- tempfile("repo")
+#' contrib <- file.path(repo, "src", "contrib")
+#' dir.create(contrib, recursive = TRUE)
+#' writeLines("Package: BiocGenerics\nVersion: 0.0.1\n",
+#'     file.path(contrib, "PACKAGES"))
+#' repositoryStats(binary_repository = repo)
+#'
 #' @export
 repositoryStats <- function(
     version = BiocManager::version(),
     binary_repository = BiocManager::containerRepository(version),
-    local = FALSE
+    local = .is_local_repository(binary_repository)
 ) {
     if (version %in% c("release", "devel"))
         version <- BiocManager:::.version_bioc(version)
@@ -83,6 +96,8 @@ repositoryStats <- function(
         BiocManager::repositories()[["BioCsoft"]]
     })
     db_bioc <- available.packages(repos = bioc_repository)
+    if (length(binary_repository) && local)
+        binary_repository <- .as_file_uri(binary_repository)
     if (length(binary_repository)) {
         db_binary <- available.packages(repos = binary_repository)
         packages <- paste0(contrib.url(binary_repository), "/PACKAGES")
@@ -91,13 +106,13 @@ repositoryStats <- function(
                 req_method("HEAD") |>
                 req_perform() |>
                 resp_header("last-modified")
+            last_modified <-
+                strptime(last_modified, "%a, %d %b %Y %H:%M", tz = "UTC")
         } else {
-            last_modified <- file.info(packages)$mtime
+            last_modified <- file.info(.file_uri_path(packages))$mtime
         }
         PACKAGES_mtime <-
-            format(strptime(
-                last_modified, "%a, %d %b %Y %H:%M", tz = "UTC"
-            ), usetz = TRUE)
+            format(last_modified, tz = "UTC", usetz = TRUE)
     } else {
         db_binary <- db_bioc[NULL,]
         PACKAGES_mtime <- NA_character_
@@ -132,6 +147,29 @@ repositoryStats <- function(
     )
     class(result) <- c("repositoryStats", class(result))
     result
+}
+
+.is_local_repository <- function(repository) {
+    length(repository) == 1L && !is.na(repository) && (
+        startsWith(repository, "file://") || dir.exists(repository)
+    )
+}
+
+.as_file_uri <- function(repository) {
+    if (startsWith(repository, "file://"))
+        return(repository)
+    path <- normalizePath(repository, winslash = "/", mustWork = TRUE)
+    ## Windows drive paths, e.g., C:/repo, become file:///C:/repo
+    if (!startsWith(path, "/"))
+        path <- paste0("/", path)
+    paste0("file://", path)
+}
+
+.file_uri_path <- function(uri) {
+    path <- sub("^file://", "", uri)
+    if (.Platform$OS.type == "windows")
+        path <- sub("^/([A-Za-z]:)", "\\1", path)
+    path
 }
 
 .repositoryStats_package_format <-

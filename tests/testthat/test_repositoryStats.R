@@ -66,3 +66,56 @@ test_that(".repositoryStats_package_format sorts and wraps package names", {
     ## trailing newline as per implementation
     expect_true(grepl("\n$", formatted))
 })
+
+test_that("local repositories are detected and converted to file:// URIs", {
+    repo <- tempfile("repo")
+    dir.create(repo)
+    on.exit(unlink(repo, recursive = TRUE))
+
+    expect_true(BiocPkgTools:::.is_local_repository(repo))
+    expect_true(BiocPkgTools:::.is_local_repository("file:///no/such/repo"))
+    expect_false(
+        BiocPkgTools:::.is_local_repository("https://bioconductor.org/x")
+    )
+    expect_false(BiocPkgTools:::.is_local_repository(character(0)))
+    expect_false(BiocPkgTools:::.is_local_repository(NA_character_))
+
+    uri <- BiocPkgTools:::.as_file_uri(repo)
+    expect_match(uri, "^file:///")
+    expect_identical(BiocPkgTools:::.as_file_uri(uri), uri)
+    expect_true(dir.exists(BiocPkgTools:::.file_uri_path(uri)))
+})
+
+test_that("repositoryStats summarizes a binary repository in a local directory", {
+    skip_if_bioc_offline()
+
+    db_bioc <- available.packages(
+        repos = suppressMessages(BiocManager::repositories())[["BioCsoft"]]
+    )
+    pkgs <- c("BiocGenerics", "S4Vectors", "IRanges")
+    ## IRanges binary is older than its source package
+    versions <- c(db_bioc[pkgs[1:2], "Version"], "0.0.1")
+    repo <- tempfile("repo")
+    contrib <- file.path(repo, "src", "contrib")
+    dir.create(contrib, recursive = TRUE)
+    on.exit(unlink(repo, recursive = TRUE))
+    writeLines(
+        c(
+            paste0("Package: ", pkgs, "\nVersion: ", versions, "\n"),
+            "Package: notABiocPkg\nVersion: 1.0.0\n"
+        ),
+        file.path(contrib, "PACKAGES")
+    )
+
+    stats <- repositoryStats(binary_repository = repo)
+
+    expect_true(stats[["repository_exists"]])
+    expect_match(stats[["bioconductor_binary_repository"]], "^file:///")
+    expect_match(
+        stats[["PACKAGES_mtime"]], "^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2} UTC$"
+    )
+    expect_identical(stats[["n_binary_packages"]], 4L)
+    expect_identical(stats[["n_binary_software_packages"]], 3L)
+    expect_identical(stats[["out_of_date_binaries"]], "IRanges")
+    expect_false(any(pkgs %in% stats[["missing_binaries"]]))
+})
