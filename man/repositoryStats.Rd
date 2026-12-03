@@ -88,10 +88,13 @@ stats <- repositoryStats() # obtain statistics
 stats                       # display a summary
 stats$container             # access an element for further computation
 
-\dontrun{
-## binary packages in a local directory
-repositoryStats(binary_repository = "/path/to/repo")
-}
+## binary packages in a local directory containing src/contrib/PACKAGES
+repo <- tempfile("repo")
+contrib <- file.path(repo, "src", "contrib")
+dir.create(contrib, recursive = TRUE)
+writeLines("Package: BiocGenerics\nVersion: 0.0.1\n",
+    file.path(contrib, "PACKAGES"))
+repositoryStats(binary_repository = repo)
 
 }
 \author{
