@@ -41,18 +41,18 @@ test_that("pkgBiocRevDeps(recursive = TRUE) returns only reverse deps", {
 
 test_that("pkgBiocDeps returns strong bioc-only dependencies", {
     skip_if_bioc_offline()
-    ## 'Rarr' is a small package with no strong Bioconductor dependencies
-    ## (its strong deps are all on CRAN), which exercises the "no matches"
-    ## branch of the only.bioc filter.
+    ## Don't expect particular dependencies, as those of a real package change.
+    ## The offline test below covers a package with none in Bioconductor.
     res <- pkgBiocDeps("Rarr", only.bioc = TRUE)
     expect_type(res, "list")
     expect_named(res, "Rarr")
-    expect_identical(res[["Rarr"]], character(0))
+    expect_type(res[["Rarr"]], "character")
 
     ## with only.bioc = FALSE we should see actual (CRAN) dependencies
     res_all <- pkgBiocDeps("Rarr", only.bioc = FALSE)
     expect_type(res_all, "list")
     expect_gt(length(res_all[["Rarr"]]), 0L)
+    expect_true(all(res[["Rarr"]] %in% res_all[["Rarr"]]))
 })
 
 test_that("pkgBiocDeps errors on invalid pkgType", {
@@ -89,4 +89,74 @@ test_that("summary.biocrevdeps handles recursive results (no Total column)", {
     expect_s3_class(s, "data.frame")
     expect_true("recursive" %in% colnames(s))
     expect_false("Total" %in% colnames(s))
+})
+
+## Write a source repository with one PACKAGES entry per element of 'pkgs',
+## whose values are the packages that each one imports
+local_fake_repo <- function(dir, pkgs) {
+    contrib <- file.path(dir, "src", "contrib")
+    dir.create(contrib, recursive = TRUE)
+    entries <- sprintf(
+        "Package: %s\nVersion: 1.0.0%s\n",
+        names(pkgs),
+        ifelse(nzchar(pkgs), paste0("\nImports: ", pkgs), "")
+    )
+    writeLines(entries, file.path(contrib, "PACKAGES"))
+}
+
+test_that("dependencies come from the requested Bioconductor version", {
+    ## In the running version, 'pkgA' no longer imports 'dep' and 'pkgB' has
+    ## started to. Both packages exist in both versions, so filtering names by
+    ## version is not enough to get the old version's dependencies.
+    running <- "3.25"
+    mirror <- withr::local_tempdir()
+    url <- paste0("file://", normalizePath(mirror, winslash = "/"))
+    types <- c("bioc", "data/annotation", "data/experiment", "workflows", "books")
+    for (type in types) {
+        soft <- identical(type, "bioc")
+        local_fake_repo(
+            file.path(mirror, "packages", "3.24", type),
+            if (soft) c(pkgA = "dep", pkgB = "") else character(0L)
+        )
+        local_fake_repo(
+            file.path(mirror, "packages", running, type),
+            if (soft) c(pkgA = "", pkgB = "dep") else character(0L)
+        )
+    }
+    local_fake_repo(file.path(mirror, "cran"), c(dep = ""))
+    withr::local_options(list(
+        BioC_mirror = url,
+        repos = c(CRAN = paste0(url, "/cran")),
+        ## a site repository that only applies to the running version
+        BiocManager.site_repository = paste0(url, "/packages/", running, "/bioc"),
+        BiocManager.check_repositories = FALSE
+    ))
+    local_mocked_bindings(
+        version = function() package_version(running),
+        repositories = function(...) c(
+            site_repository = getOption("BiocManager.site_repository"),
+            BiocManager:::.repositories_bioc(running),
+            getOption("repos")
+        ),
+        .package = "BiocManager"
+    )
+
+    old <- pkgBiocRevDeps("dep", version = "3.24")
+    expect_identical(old[["Imports"]], "pkgA")
+    expect_identical(attr(old, "version"), "3.24")
+    expect_output(summary(old), '.dependency_repos("3.24")', fixed = TRUE)
+    expect_identical(pkgBiocRevDeps("dep")[["Imports"]], "pkgB")
+
+    expect_identical(
+        pkgBiocDeps("pkgA", only.bioc = FALSE, version = "3.24"),
+        list(pkgA = "dep")
+    )
+    ## 'dep' is only on CRAN, so no Bioconductor dependencies are left
+    expect_identical(
+        pkgBiocDeps("pkgA", only.bioc = TRUE, version = "3.24"),
+        list(pkgA = character(0L))
+    )
+    expect_identical(
+        pkgBiocDeps("pkgA", only.bioc = FALSE), list(pkgA = character(0L))
+    )
 })

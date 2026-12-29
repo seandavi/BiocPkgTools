@@ -1,3 +1,17 @@
+## Repositories to resolve dependencies in for a Bioconductor 'version'.
+## BiocManager::repositories() errors for versions that do not match the running
+## R. For those, combine the version's Bioconductor repositories with CRAN and
+## leave out any site repository, which may be specific to the running version.
+.dependency_repos <- function(version = BiocManager::version()) {
+    if (identical(as.character(version), as.character(BiocManager::version())))
+        return(BiocManager::repositories())
+    repos <- c(
+        BiocManager:::.repositories_bioc(version),
+        BiocManager:::.repositories_base()
+    )
+    repos[!duplicated(names(repos))]
+}
+
 #' Look up a package's Bioconductor dependencies
 #'
 #' The function uses the `pkgType` argument to restrict the look up to only the
@@ -34,7 +48,7 @@ pkgBiocDeps <- function(
 ) {
     pkgType <- match.arg(pkgType, several.ok = TRUE)
     repo.name <- .matchGetShortName(pkgType, "biocmanager.names")
-    all_db <- utils::available.packages(repos = BiocManager::repositories())
+    all_db <- utils::available.packages(repos = .dependency_repos(version))
     repo <- BiocManager:::.repositories_bioc(version)[repo.name]
     biocdb <- utils::available.packages(repos = repo)
     res <- tools::package_dependencies(
@@ -93,7 +107,7 @@ pkgBiocRevDeps <- function(
 
     pkgType <- match.arg(pkgType, several.ok = TRUE)
     repo.name <- .matchGetShortName(pkgType, "biocmanager.names")
-    all_db <- utils::available.packages(repos = BiocManager::repositories())
+    all_db <- utils::available.packages(repos = .dependency_repos(version))
     repo <- BiocManager:::.repositories_bioc(version)[repo.name]
     biocdb <- utils::available.packages(repos = repo)
 
@@ -139,10 +153,15 @@ summary.biocrevdeps <- function(object, ...) {
         tot.df <- data.frame(Total = sum(unlist(totals)))
         sum.df <- cbind.data.frame(sum.df, tot.df)
     }
+    version <- as.character(attr(object, "version"))
+    repos <- if (identical(version, as.character(BiocManager::version())))
+        "BiocManager::repositories()"
+    else
+        paste0("BiocPkgTools:::.dependency_repos(", dQuote(version, FALSE), ")")
     cat(
         "tools::package_dependencies(",
         "\n  ", dQuote(attr(object, "package"), FALSE), ",",
-        "\n  db=utils::available.packages(repos=BiocManager::repositories()),",
+        "\n  db=utils::available.packages(repos=", repos, "),",
         "\n  which=", capture.output(dput(unname(attr(object, "which")))), ",",
         "\n  recursive=", attr(object, "recursive"), ",",
         "\n  reverse=", attr(object, "reverse"), "\n)\n",
