@@ -1,3 +1,13 @@
+CHANGES IN VERSION 1.34.0
+-------------------------
+
+BUG FIXES AND MINOR IMPROVEMENTS
+
+    o `pkgBiocDeps` and `pkgBiocRevDeps` now look up dependencies in the
+      repositories of the requested `version`. Previously, they always used
+      those of the running Bioconductor version and only filtered the package
+      names by `version`.
+
 CHANGES IN VERSION 1.32.0
 -------------------------
 
