@@ -41,18 +41,18 @@ test_that("pkgBiocRevDeps(recursive = TRUE) returns only reverse deps", {
 
 test_that("pkgBiocDeps returns strong bioc-only dependencies", {
     skip_if_bioc_offline()
-    ## 'Rarr' is a small package with no strong Bioconductor dependencies
-    ## (its strong deps are all on CRAN), which exercises the "no matches"
-    ## branch of the only.bioc filter.
+    ## Don't expect particular dependencies, as those of a real package change.
+    ## The offline test below covers a package with none in Bioconductor.
     res <- pkgBiocDeps("Rarr", only.bioc = TRUE)
     expect_type(res, "list")
     expect_named(res, "Rarr")
-    expect_identical(res[["Rarr"]], character(0))
+    expect_type(res[["Rarr"]], "character")
 
     ## with only.bioc = FALSE we should see actual (CRAN) dependencies
     res_all <- pkgBiocDeps("Rarr", only.bioc = FALSE)
     expect_type(res_all, "list")
     expect_gt(length(res_all[["Rarr"]]), 0L)
+    expect_true(all(res[["Rarr"]] %in% res_all[["Rarr"]]))
 })
 
 test_that("pkgBiocDeps errors on invalid pkgType", {
@@ -150,6 +150,11 @@ test_that("dependencies come from the requested Bioconductor version", {
     expect_identical(
         pkgBiocDeps("pkgA", only.bioc = FALSE, version = "3.24"),
         list(pkgA = "dep")
+    )
+    ## 'dep' is only on CRAN, so no Bioconductor dependencies are left
+    expect_identical(
+        pkgBiocDeps("pkgA", only.bioc = TRUE, version = "3.24"),
+        list(pkgA = character(0L))
     )
     expect_identical(
         pkgBiocDeps("pkgA", only.bioc = FALSE), list(pkgA = character(0L))
